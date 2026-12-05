@@ -106,9 +106,17 @@ class AdminControllerTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('Resilient Movie');
 
+        Media::create([
+            'tmdb_id' => 889,
+            'media_type' => 'tv',
+            'title' => 'Resilient TV Show',
+            'poster_path' => '/resilient_tv.jpg',
+            'data' => ['id' => 889, 'name' => 'Resilient TV Show', 'genre_ids' => [18]],
+        ]);
+
         $responseTv = $this->get('/tvshow');
         $responseTv->assertStatus(200);
-        $responseTv->assertSee('All TV Shows');
+        $responseTv->assertSee('Resilient TV Show');
     }
 
     public function test_pages_render_gracefully_when_media_table_is_missing()
