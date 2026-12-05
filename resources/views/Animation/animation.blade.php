@@ -1,15 +1,5 @@
 <x-indexLay>
     <div class="w-full px-4 sm:px-8 lg:px-12 xl:px-16 py-10 relative z-20 max-w-7xl mx-auto">
-        <!-- Header -->
-        <div class="mb-8">
-            <h1 class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight border-l-4 border-brand pl-4">
-                Anime & Animation
-            </h1>
-            <p class="text-gray-400 text-sm mt-2 pl-4">
-                Discover popular animated series and anime movies served directly from our high-performance local catalog.
-            </p>
-        </div>
-
         <!-- Filter & Search Controls Bar -->
         <div class="bg-brand-card/70 backdrop-blur-xl border border-white/10 rounded-2xl p-4 sm:p-5 mb-10 shadow-2xl">
             <form method="GET" action="{{ url('animation') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-4 items-center">
@@ -70,7 +60,8 @@
                         name="sort" 
                         class="w-full appearance-none bg-slate-900/90 border border-slate-700/80 rounded-xl pl-4 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand transition-all cursor-pointer"
                     >
-                        <option value="latest" {{ ($selectedSort ?? 'latest') === 'latest' ? 'selected' : '' }}>Recently Added</option>
+                        <option value="popular" {{ ($selectedSort ?? 'popular') === 'popular' ? 'selected' : '' }}>Most Popular</option>
+                        <option value="latest" {{ ($selectedSort ?? '') === 'latest' ? 'selected' : '' }}>Recently Added</option>
                         <option value="rating" {{ ($selectedSort ?? '') === 'rating' ? 'selected' : '' }}>Highest Rated</option>
                         <option value="title_asc" {{ ($selectedSort ?? '') === 'title_asc' ? 'selected' : '' }}>Title (A - Z)</option>
                         <option value="title_desc" {{ ($selectedSort ?? '') === 'title_desc' ? 'selected' : '' }}>Title (Z - A)</option>
@@ -88,7 +79,7 @@
                     >
                         <i class="bx bx-filter-alt text-base"></i> Filter
                     </button>
-                    @if(!empty($searchQuery) || !empty($selectedGenre) || !empty($selectedFormat) || ($selectedSort ?? 'latest') !== 'latest')
+                    @if(!empty($searchQuery) || !empty($selectedGenre) || !empty($selectedFormat) || ($selectedSort ?? 'popular') !== 'popular')
                         <a 
                             href="{{ url('animation') }}" 
                             title="Reset all filters"

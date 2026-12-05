@@ -35,7 +35,7 @@ class LocalCatalogBrowseTest extends TestCase
         $response = $this->get('/movieList');
 
         $response->assertStatus(200);
-        $response->assertSee('All Movies');
+        $response->assertDontSee('All Movies');
         $response->assertSee('Local Test Movie 1');
         $response->assertSee('Local Test Movie 5');
 
@@ -214,7 +214,7 @@ class LocalCatalogBrowseTest extends TestCase
 
         $response = $this->get('/tvshow');
         $response->assertStatus(200);
-        $response->assertSee('All TV Shows');
+        $response->assertDontSee('All TV Shows');
         $response->assertSee('Breaking Bad');
         $response->assertSee('Stranger Things');
         Http::assertNothingSent();
@@ -297,22 +297,22 @@ class LocalCatalogBrowseTest extends TestCase
     {
         Http::fake();
 
-        // Anime Movie (genre 16)
+        // Anime Movie (genre 16, Japanese)
         Media::create([
             'tmdb_id' => 901,
             'media_type' => 'movie',
             'title' => 'Spirited Away',
             'poster_path' => '/spirited.jpg',
-            'data' => ['id' => 901, 'title' => 'Spirited Away', 'genre_ids' => [16, 14], 'vote_average' => 8.5],
+            'data' => ['id' => 901, 'title' => 'Spirited Away', 'genre_ids' => [16, 14], 'vote_average' => 8.5, 'original_language' => 'ja'],
         ]);
 
-        // Anime TV Series (genre 16)
+        // Anime TV Series (genre 16, Japanese)
         Media::create([
             'tmdb_id' => 902,
             'media_type' => 'tv',
             'title' => 'Attack on Titan',
             'poster_path' => '/aot.jpg',
-            'data' => ['id' => 902, 'name' => 'Attack on Titan', 'genre_ids' => [16, 10759], 'vote_average' => 9.0],
+            'data' => ['id' => 902, 'name' => 'Attack on Titan', 'genre_ids' => [16, 10759], 'vote_average' => 9.0, 'original_language' => 'ja'],
         ]);
 
         // Live Action Movie (NO genre 16)
@@ -342,7 +342,7 @@ class LocalCatalogBrowseTest extends TestCase
             'media_type' => 'movie',
             'title' => 'Your Name Movie',
             'poster_path' => '/your_name.jpg',
-            'data' => ['id' => 911, 'title' => 'Your Name Movie', 'genre_ids' => [16], 'vote_average' => 8.8],
+            'data' => ['id' => 911, 'title' => 'Your Name Movie', 'genre_ids' => [16], 'vote_average' => 8.8, 'original_language' => 'ja'],
         ]);
 
         Media::create([
@@ -350,7 +350,7 @@ class LocalCatalogBrowseTest extends TestCase
             'media_type' => 'tv',
             'title' => 'Demon Slayer Series',
             'poster_path' => '/demon_slayer.jpg',
-            'data' => ['id' => 912, 'name' => 'Demon Slayer Series', 'genre_ids' => [16], 'vote_average' => 8.7],
+            'data' => ['id' => 912, 'name' => 'Demon Slayer Series', 'genre_ids' => [16], 'vote_average' => 8.7, 'original_language' => 'ja'],
         ]);
 
         $resMovie = $this->get('/animation?format=movie');
@@ -374,7 +374,7 @@ class LocalCatalogBrowseTest extends TestCase
             'media_type' => 'movie',
             'title' => 'Fantasy Anime Gem',
             'poster_path' => '/fantasy.jpg',
-            'data' => ['id' => 921, 'title' => 'Fantasy Anime Gem', 'genre_ids' => [16, 14], 'vote_average' => 8.0],
+            'data' => ['id' => 921, 'title' => 'Fantasy Anime Gem', 'genre_ids' => [16, 14], 'vote_average' => 8.0, 'original_language' => 'ja'],
         ]);
 
         // Anime Comedy
@@ -383,7 +383,7 @@ class LocalCatalogBrowseTest extends TestCase
             'media_type' => 'tv',
             'title' => 'Comedy Anime Sitcom',
             'poster_path' => '/comedy_anime.jpg',
-            'data' => ['id' => 922, 'name' => 'Comedy Anime Sitcom', 'genre_ids' => [16, 35], 'vote_average' => 7.8],
+            'data' => ['id' => 922, 'name' => 'Comedy Anime Sitcom', 'genre_ids' => [16, 35], 'vote_average' => 7.8, 'original_language' => 'ja'],
         ]);
 
         $response = $this->get('/animation?genre=14');
@@ -419,5 +419,128 @@ class LocalCatalogBrowseTest extends TestCase
 
         // Enforces that navigating to /animation sends ZERO external HTTP requests
         Http::assertNothingSent();
+    }
+
+    public function test_movies_and_tvshow_exclude_japanese_anime_but_keep_western_animation()
+    {
+        Http::fake();
+
+        // Western animated movie (should stay in Movies, NOT in Anime)
+        Media::create([
+            'tmdb_id' => 931,
+            'media_type' => 'movie',
+            'title' => 'Inside Out Western',
+            'poster_path' => '/inside_out.jpg',
+            'data' => ['id' => 931, 'title' => 'Inside Out Western', 'genre_ids' => [16, 35], 'original_language' => 'en', 'origin_country' => ['US'], 'popularity' => 120.0],
+        ]);
+
+        // Japanese anime movie (should be in Anime, NOT in Movies)
+        Media::create([
+            'tmdb_id' => 932,
+            'media_type' => 'movie',
+            'title' => 'Spirited Away JP',
+            'poster_path' => '/spirited_jp.jpg',
+            'data' => ['id' => 932, 'title' => 'Spirited Away JP', 'genre_ids' => [16, 14], 'original_language' => 'ja', 'origin_country' => ['JP'], 'popularity' => 140.0],
+        ]);
+
+        // Western animated TV show (should stay in TV Shows, NOT in Anime)
+        Media::create([
+            'tmdb_id' => 933,
+            'media_type' => 'tv',
+            'title' => 'The Simpsons Western',
+            'poster_path' => '/simpsons.jpg',
+            'data' => ['id' => 933, 'name' => 'The Simpsons Western', 'genre_ids' => [16, 35], 'original_language' => 'en', 'origin_country' => ['US'], 'popularity' => 110.0],
+        ]);
+
+        // Japanese anime TV show (should be in Anime, NOT in TV Shows)
+        Media::create([
+            'tmdb_id' => 934,
+            'media_type' => 'tv',
+            'title' => 'One Piece JP',
+            'poster_path' => '/one_piece.jpg',
+            'data' => ['id' => 934, 'name' => 'One Piece JP', 'genre_ids' => [16, 10759], 'original_language' => 'ja', 'origin_country' => ['JP'], 'popularity' => 200.0],
+        ]);
+
+        $moviesRes = $this->get('/movieList');
+        $moviesRes->assertStatus(200);
+        $moviesRes->assertSee('Inside Out Western');
+        $moviesRes->assertDontSee('Spirited Away JP');
+
+        $tvRes = $this->get('/tvshow');
+        $tvRes->assertStatus(200);
+        $tvRes->assertSee('The Simpsons Western');
+        $tvRes->assertDontSee('One Piece JP');
+
+        $animeRes = $this->get('/animation');
+        $animeRes->assertStatus(200);
+        $animeRes->assertSee('Spirited Away JP');
+        $animeRes->assertSee('One Piece JP');
+        $animeRes->assertDontSee('Inside Out Western');
+        $animeRes->assertDontSee('The Simpsons Western');
+    }
+
+    public function test_catalog_menus_default_to_most_popular_sort()
+    {
+        Http::fake();
+
+        Media::create([
+            'tmdb_id' => 941,
+            'media_type' => 'tv',
+            'title' => 'Low Popularity Show',
+            'poster_path' => '/low_tv.jpg',
+            'data' => ['id' => 941, 'name' => 'Low Popularity Show', 'genre_ids' => [18], 'original_language' => 'en', 'popularity' => 12.5],
+        ]);
+
+        Media::create([
+            'tmdb_id' => 942,
+            'media_type' => 'tv',
+            'title' => 'Top Popularity Show',
+            'poster_path' => '/top_tv.jpg',
+            'data' => ['id' => 942, 'name' => 'Top Popularity Show', 'genre_ids' => [18], 'original_language' => 'en', 'popularity' => 950.25],
+        ]);
+
+        Media::create([
+            'tmdb_id' => 943,
+            'media_type' => 'movie',
+            'title' => 'Low Popularity Movie',
+            'poster_path' => '/low_mv.jpg',
+            'data' => ['id' => 943, 'title' => 'Low Popularity Movie', 'genre_ids' => [28], 'original_language' => 'en', 'popularity' => 5.0],
+        ]);
+
+        Media::create([
+            'tmdb_id' => 944,
+            'media_type' => 'movie',
+            'title' => 'Top Popularity Movie',
+            'poster_path' => '/top_mv.jpg',
+            'data' => ['id' => 944, 'title' => 'Top Popularity Movie', 'genre_ids' => [28], 'original_language' => 'en', 'popularity' => 880.0],
+        ]);
+
+        Media::create([
+            'tmdb_id' => 945,
+            'media_type' => 'tv',
+            'title' => 'Low Popularity Anime',
+            'poster_path' => '/low_an.jpg',
+            'data' => ['id' => 945, 'name' => 'Low Popularity Anime', 'genre_ids' => [16], 'original_language' => 'ja', 'popularity' => 15.0],
+        ]);
+
+        Media::create([
+            'tmdb_id' => 946,
+            'media_type' => 'tv',
+            'title' => 'Top Popularity Anime',
+            'poster_path' => '/top_an.jpg',
+            'data' => ['id' => 946, 'name' => 'Top Popularity Anime', 'genre_ids' => [16], 'original_language' => 'ja', 'popularity' => 750.0],
+        ]);
+
+        $this->get('/tvshow')
+            ->assertStatus(200)
+            ->assertSeeInOrder(['Top Popularity Show', 'Low Popularity Show']);
+
+        $this->get('/movieList')
+            ->assertStatus(200)
+            ->assertSeeInOrder(['Top Popularity Movie', 'Low Popularity Movie']);
+
+        $this->get('/animation')
+            ->assertStatus(200)
+            ->assertSeeInOrder(['Top Popularity Anime', 'Low Popularity Anime']);
     }
 }

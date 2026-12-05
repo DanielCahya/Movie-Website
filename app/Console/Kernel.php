@@ -15,9 +15,9 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
-        // Weekly off-peak catalog warmup (Sunday at 03:00 AM)
+        // Daily off-peak catalog warmup (03:00 AM) to keep popularity scores fresh
         $schedule->command('media:warm --pages=3')
-            ->weeklyOn(0, '03:00')
+            ->dailyAt('03:00')
             ->withoutOverlapping()
             ->runInBackground();
     }

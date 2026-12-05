@@ -208,6 +208,9 @@ class MediaDetailsTest extends TestCase
                 'overview' => 'High schoolers investigate occult phenomenons.',
                 'poster_path' => '/dandadan.jpg',
                 'vote_average' => 8.7,
+                'popularity' => 250.5,
+                'original_language' => 'ja',
+                'origin_country' => ['JP'],
                 'genres' => [
                     ['id' => 16, 'name' => 'Animation'],
                     ['id' => 10759, 'name' => 'Action & Adventure'],
@@ -227,6 +230,9 @@ class MediaDetailsTest extends TestCase
         $this->assertNotNull($media);
         $this->assertEquals('Dandadan Test Series', $media->title);
         $this->assertEquals(8.7, (float) $media->vote_average);
+        $this->assertEquals(250.5, (float) $media->popularity);
+        $this->assertEquals('ja', $media->original_language);
+        $this->assertEquals(',JP,', $media->origin_country);
         $this->assertStringContainsString(',16,', $media->genre_ids);
 
         // 3. Verify it shows up in /animation catalog
