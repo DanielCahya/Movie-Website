@@ -55,6 +55,7 @@ class AdminController extends Controller
     ];
 
     private static ?bool $hasPerformanceColumns = null;
+    private static ?bool $hasDiscoveryColumns = null;
 
     /**
      * Check if performance columns vote_average and genre_ids exist on the media table.
@@ -67,6 +68,20 @@ class AdminController extends Controller
                 && Schema::hasColumn('media', 'genre_ids');
         }
         return self::$hasPerformanceColumns;
+    }
+
+    /**
+     * Check if discovery columns popularity, original_language, and origin_country exist on the media table.
+     */
+    private function hasDiscoveryColumns(): bool
+    {
+        if (self::$hasDiscoveryColumns === null) {
+            self::$hasDiscoveryColumns = Schema::hasTable('media')
+                && Schema::hasColumn('media', 'popularity')
+                && Schema::hasColumn('media', 'original_language')
+                && Schema::hasColumn('media', 'origin_country');
+        }
+        return self::$hasDiscoveryColumns;
     }
 
     /**
@@ -113,6 +128,7 @@ class AdminController extends Controller
             }
 
             $hasPerf = $this->hasPerformanceColumns();
+            $hasDiscovery = $this->hasDiscoveryColumns();
             $now = now();
             $insertData = [];
             foreach ($items as $item) {
@@ -120,22 +136,17 @@ class AdminController extends Controller
                     continue;
                 }
                 $mediaType = $item['media_type'] ?? $defaultType;
-                $rawGenreIds = $item['genre_ids'] ?? [];
-                if (empty($rawGenreIds) && !empty($item['genres']) && is_array($item['genres'])) {
-                    foreach ($item['genres'] as $g) {
-                        if (is_array($g) && isset($g['id'])) {
-                            $rawGenreIds[] = (int) $g['id'];
-                        } elseif (is_numeric($g)) {
-                            $rawGenreIds[] = (int) $g;
-                        }
-                    }
-                }
-                $formattedGenreIds = !empty($rawGenreIds) && is_array($rawGenreIds)
-                    ? ',' . implode(',', array_map('intval', array_unique($rawGenreIds))) . ','
-                    : null;
+                $formattedGenreIds = Media::extractGenreIds($item);
                 $voteAvg = isset($item['vote_average']) && is_numeric($item['vote_average'])
                     ? round((float) $item['vote_average'], 1)
                     : null;
+                $popularity = isset($item['popularity']) && is_numeric($item['popularity'])
+                    ? round((float) $item['popularity'], 3)
+                    : 0;
+                $originalLanguage = !empty($item['original_language']) && is_string($item['original_language'])
+                    ? substr(strtolower(trim($item['original_language'])), 0, 10)
+                    : null;
+                $originCountry = Media::extractOriginCountry($item);
 
                 $row = [
                     'tmdb_id' => $item['id'],
@@ -152,15 +163,25 @@ class AdminController extends Controller
                     $row['genre_ids'] = $formattedGenreIds;
                 }
 
+                if ($hasDiscovery) {
+                    $row['popularity'] = $popularity;
+                    $row['original_language'] = $originalLanguage;
+                    $row['origin_country'] = $originCountry;
+                }
+
                 $insertData[] = $row;
             }
 
             if (count($insertData) > 0) {
                 if ($hasPerf) {
+                    $updateCols = ['title', 'poster_path', 'vote_average', 'genre_ids', 'updated_at'];
+                    if ($hasDiscovery) {
+                        $updateCols = array_merge($updateCols, ['popularity', 'original_language', 'origin_country']);
+                    }
                     Media::upsert(
                         $insertData,
                         ['tmdb_id', 'media_type'],
-                        ['title', 'poster_path', 'vote_average', 'genre_ids', 'updated_at']
+                        $updateCols
                     );
                 } else {
                     Media::insertOrIgnore($insertData);
@@ -380,12 +401,13 @@ class AdminController extends Controller
 
     /**
      * Query media catalog with high-performance indexes, cached counts, and robust pagination.
+     * Excludes Japanese anime (genre 16 + Japanese language/origin) so it lives exclusively in /animation.
      * Serves directly from local database with zero blocking network calls to TMDB.
      */
     private function queryCatalog(Request $request, string $mediaType): LengthAwarePaginator
     {
         $genreId = $request->query('genre');
-        $sort = (string) $request->query('sort', 'latest');
+        $sort = (string) $request->query('sort', 'popular');
         $search = trim((string) ($request->query('q') ?? $request->query('search', '')));
 
         try {
@@ -402,6 +424,24 @@ class AdminController extends Controller
                 }
 
                 $query = Media::where('media_type', $mediaType);
+
+                // Exclude Japanese anime (genre 16 + Japanese language or JP origin country)
+                // General/Western animation remains visible in Movies and TV Shows.
+                if ($this->hasPerformanceColumns() && $this->hasDiscoveryColumns()) {
+                    $query->where(function ($q) {
+                        $q->whereNull('genre_ids')
+                          ->orWhere('genre_ids', 'not like', '%,16,%')
+                          ->orWhere(function ($nonJp) {
+                              $nonJp->where(function ($lang) {
+                                  $lang->whereNull('original_language')
+                                       ->orWhere('original_language', '!=', 'ja');
+                              })->where(function ($country) {
+                                  $country->whereNull('origin_country')
+                                          ->orWhere('origin_country', 'not like', '%,JP,%');
+                              });
+                          });
+                    });
+                }
 
                 // Filter by title keyword
                 if ($search !== '') {
@@ -438,7 +478,13 @@ class AdminController extends Controller
                 }
 
                 // Sorting
-                if ($sort === 'rating') {
+                if ($sort === 'popular') {
+                    if ($this->hasDiscoveryColumns()) {
+                        $query->orderBy('popularity', 'desc')->orderBy('id', 'desc');
+                    } else {
+                        $query->latest('id');
+                    }
+                } elseif ($sort === 'rating') {
                     if ($this->hasPerformanceColumns()) {
                         $query->orderBy('vote_average', 'desc')->orderBy('id', 'desc');
                     } else {
@@ -462,7 +508,7 @@ class AdminController extends Controller
                 $selectCols = ['id', 'tmdb_id', 'title', 'poster_path', 'vote_average', 'media_type'];
 
                 // Cache catalog total count to avoid repeating expensive COUNT(*) scans on 50k+ records
-                $countCacheKey = "media:count:{$mediaType}:" . md5($search . '|' . ($genreId ?? ''));
+                $countCacheKey = "media:count:v2:{$mediaType}:" . md5($search . '|' . ($genreId ?? ''));
                 $total = app()->runningUnitTests()
                     ? (clone $query)->count()
                     : (int) Cache::remember($countCacheKey, now()->addMinutes(15), function () use ($query) {
@@ -475,7 +521,7 @@ class AdminController extends Controller
                 }
 
                 // Cache paginated items to eliminate database load and deliver instant response times
-                $itemsCacheKey = "media:items:{$mediaType}:" . md5($search . '|' . ($genreId ?? '') . '|' . $sort . '|' . $page);
+                $itemsCacheKey = "media:items:v2:{$mediaType}:" . md5($search . '|' . ($genreId ?? '') . '|' . $sort . '|' . $page);
                 $items = app()->runningUnitTests()
                     ? (clone $query)->select($selectCols)->forPage($page, $perPage)->get()
                     : Cache::remember($itemsCacheKey, now()->addMinutes(15), function () use ($query, $selectCols, $page, $perPage) {
@@ -508,27 +554,33 @@ class AdminController extends Controller
     }
 
     /**
-     * Query anime catalog with baseline Animation genre enforcement (ID 16),
-     * format filtering (all/movie/tv), and high-performance indexed queries.
+     * Query Japanese anime catalog with baseline Animation genre enforcement (ID 16),
+     * Japanese language/origin filtering, format filtering (all/movie/tv), and high-performance indexed queries.
      * Operates purely against local catalog without any blocking external network calls.
      */
     private function queryAnimeCatalog(Request $request): LengthAwarePaginator
     {
         $format = (string) $request->query('format', '');
         $genreId = $request->query('genre');
-        $sort = (string) $request->query('sort', 'latest');
+        $sort = (string) $request->query('sort', 'popular');
         $search = trim((string) ($request->query('q') ?? $request->query('search', '')));
 
         try {
             if (Schema::hasTable('media')) {
-                // Auto-discover from TMDB if searching by keyword and local anime catalog has 0 matches
+                // Auto-discover from TMDB if searching by keyword and local Japanese anime catalog has 0 matches
                 if ($search !== '') {
-                    $localAnimeCount = Media::whereIn('media_type', ['movie', 'tv'])
+                    $localAnimeQuery = Media::whereIn('media_type', ['movie', 'tv'])
                         ->where('title', 'like', "%{$search}%")
-                        ->where('genre_ids', 'like', '%,16,%')
-                        ->count();
+                        ->where('genre_ids', 'like', '%,16,%');
 
-                    if ($localAnimeCount === 0) {
+                    if ($this->hasDiscoveryColumns()) {
+                        $localAnimeQuery->where(function ($q) {
+                            $q->where('original_language', 'ja')
+                              ->orWhere('origin_country', 'like', '%,JP,%');
+                        });
+                    }
+
+                    if ($localAnimeQuery->count() === 0) {
                         $this->autoDiscoverFromTmdb($search, 'anime');
                     }
                 }
@@ -547,11 +599,16 @@ class AdminController extends Controller
                     $query->whereIn('media_type', ['movie', 'tv']);
                 }
 
-                // Automatic Baseline Constraint: Must always include genre 16 (Animation)
+                // Automatic Baseline Constraint: Must include genre 16 (Animation) AND Japanese language/origin
                 if ($this->hasPerformanceColumns()) {
                     $query->where('genre_ids', 'like', '%,16,%');
+                    if ($this->hasDiscoveryColumns()) {
+                        $query->where(function ($q) {
+                            $q->where('original_language', 'ja')
+                              ->orWhere('origin_country', 'like', '%,JP,%');
+                        });
+                    }
                 } else {
-                    $driver = DB::connection()->getDriverName();
                     if ($driver === 'mysql') {
                         $query->where(function ($q) {
                             $q->whereJsonContains('data->genre_ids', 16)
@@ -579,7 +636,6 @@ class AdminController extends Controller
                     if ($this->hasPerformanceColumns()) {
                         $query->where('genre_ids', 'like', "%,{$genreIdInt},%");
                     } else {
-                        $driver = DB::connection()->getDriverName();
                         if ($driver === 'mysql') {
                             $query->where(function ($q) use ($genreIdInt, $genreId) {
                                 $q->whereJsonContains('data->genre_ids', $genreIdInt)
@@ -608,11 +664,16 @@ class AdminController extends Controller
                 }
 
                 // Sorting
-                if ($sort === 'rating') {
+                if ($sort === 'popular') {
+                    if ($this->hasDiscoveryColumns()) {
+                        $query->orderBy('popularity', 'desc')->orderBy('id', 'desc');
+                    } else {
+                        $query->latest('id');
+                    }
+                } elseif ($sort === 'rating') {
                     if ($this->hasPerformanceColumns()) {
                         $query->orderBy('vote_average', 'desc')->orderBy('id', 'desc');
                     } else {
-                        $driver = DB::connection()->getDriverName();
                         if ($driver === 'sqlite') {
                             $query->orderByRaw("CAST(json_extract(data, '$.vote_average') AS REAL) DESC");
                         } else {
@@ -632,7 +693,7 @@ class AdminController extends Controller
                 $selectCols = ['id', 'tmdb_id', 'title', 'poster_path', 'vote_average', 'media_type'];
 
                 // Cache anime catalog total count
-                $countCacheKey = 'media:count:anime:' . md5($search . '|' . $format . '|' . ($genreId ?? ''));
+                $countCacheKey = 'media:count:v2:anime:' . md5($search . '|' . $format . '|' . ($genreId ?? ''));
                 $total = app()->runningUnitTests()
                     ? (clone $query)->count()
                     : (int) Cache::remember($countCacheKey, now()->addMinutes(15), function () use ($query) {
@@ -645,7 +706,7 @@ class AdminController extends Controller
                 }
 
                 // Cache paginated anime items to deliver sub-millisecond response times
-                $itemsCacheKey = 'media:items:anime:' . md5($search . '|' . $format . '|' . ($genreId ?? '') . '|' . $sort . '|' . $page);
+                $itemsCacheKey = 'media:items:v2:anime:' . md5($search . '|' . $format . '|' . ($genreId ?? '') . '|' . $sort . '|' . $page);
                 $items = app()->runningUnitTests()
                     ? (clone $query)->select($selectCols)->forPage($page, $perPage)->get()
                     : Cache::remember($itemsCacheKey, now()->addMinutes(15), function () use ($query, $selectCols, $page, $perPage) {
@@ -724,7 +785,7 @@ class AdminController extends Controller
     public function tvshow(Request $request)
     {
         $genreId = $request->query('genre');
-        $sort = (string) $request->query('sort', 'latest');
+        $sort = (string) $request->query('sort', 'popular');
         $search = trim((string) ($request->query('q') ?? $request->query('search', '')));
 
         $shows = $this->queryCatalog($request, 'tv');
@@ -747,7 +808,7 @@ class AdminController extends Controller
     {
         $format = (string) $request->query('format', '');
         $genreId = $request->query('genre');
-        $sort = (string) $request->query('sort', 'latest');
+        $sort = (string) $request->query('sort', 'popular');
         $search = trim((string) ($request->query('q') ?? $request->query('search', '')));
 
         $items = $this->queryAnimeCatalog($request);
@@ -768,7 +829,7 @@ class AdminController extends Controller
     public function movieList(Request $request)
     {
         $genreId = $request->query('genre');
-        $sort = (string) $request->query('sort', 'latest');
+        $sort = (string) $request->query('sort', 'popular');
         $search = trim((string) ($request->query('q') ?? $request->query('search', '')));
 
         $movies = $this->queryCatalog($request, 'movie');

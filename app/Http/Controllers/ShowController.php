@@ -25,8 +25,13 @@ class ShowController extends Controller
             $isFresh = $localMedia->updated_at && $localMedia->updated_at->gt(now()->subDays(7));
 
             if ($hasRichDetails && $isFresh) {
-                // Heal missing performance columns if null
-                if ($localMedia->genre_ids === null || $localMedia->vote_average === null) {
+                // Heal missing performance/discovery columns if null
+                if (
+                    $localMedia->genre_ids === null
+                    || $localMedia->vote_average === null
+                    || $localMedia->original_language === null
+                    || (float) ($localMedia->popularity ?? 0) === 0.0
+                ) {
                     $this->healMediaRecord($localMedia, $data);
                 }
                 return $data;
@@ -74,29 +79,21 @@ class ShowController extends Controller
     }
 
     /**
-     * Persist or update rich TMDB media details, extracting genre_ids and vote_average.
+     * Persist or update rich TMDB media details, extracting genre_ids, vote_average, popularity, and origin metadata.
      */
     protected function persistMediaDetails(string $type, int $id, array $tmdbData): void
     {
-        $rawGenres = $tmdbData['genres'] ?? [];
-        $genreIds = [];
-        if (is_array($rawGenres)) {
-            foreach ($rawGenres as $g) {
-                if (is_array($g) && isset($g['id'])) {
-                    $genreIds[] = (int) $g['id'];
-                } elseif (is_numeric($g)) {
-                    $genreIds[] = (int) $g;
-                }
-            }
-        }
-        if (empty($genreIds) && !empty($tmdbData['genre_ids']) && is_array($tmdbData['genre_ids'])) {
-            $genreIds = array_map('intval', $tmdbData['genre_ids']);
-        }
-
-        $formattedGenreIds = !empty($genreIds) ? ',' . implode(',', array_unique($genreIds)) . ',' : null;
+        $formattedGenreIds = Media::extractGenreIds($tmdbData);
         $voteAvg = isset($tmdbData['vote_average']) && is_numeric($tmdbData['vote_average'])
             ? round((float) $tmdbData['vote_average'], 1)
             : null;
+        $popularity = isset($tmdbData['popularity']) && is_numeric($tmdbData['popularity'])
+            ? round((float) $tmdbData['popularity'], 3)
+            : 0;
+        $originalLanguage = !empty($tmdbData['original_language']) && is_string($tmdbData['original_language'])
+            ? substr(strtolower(trim($tmdbData['original_language'])), 0, 10)
+            : null;
+        $originCountry = Media::extractOriginCountry($tmdbData);
 
         $title = $type === 'movie' ? ($tmdbData['title'] ?? '') : ($tmdbData['name'] ?? '');
         if (empty($title)) {
@@ -112,44 +109,46 @@ class ShowController extends Controller
                 'title' => $title,
                 'poster_path' => $tmdbData['poster_path'] ?? null,
                 'vote_average' => $voteAvg,
+                'popularity' => $popularity,
                 'genre_ids' => $formattedGenreIds,
+                'original_language' => $originalLanguage,
+                'origin_country' => $originCountry,
                 'data' => $tmdbData,
             ]
         );
 
         // Invalidate catalog first-page and count caches so new addition appears immediately
-        Cache::forget("media:items:{$type}:" . md5('||latest|1'));
-        Cache::forget("media:count:{$type}:" . md5('|'));
-        if ($formattedGenreIds && str_contains($formattedGenreIds, ',16,')) {
-            Cache::forget('media:items:anime:' . md5('|||latest|1'));
-            Cache::forget('media:count:anime:' . md5('||'));
+        Cache::forget("media:items:v2:{$type}:" . md5('||popular|1'));
+        Cache::forget("media:items:v2:{$type}:" . md5('||latest|1'));
+        Cache::forget("media:count:v2:{$type}:" . md5('|'));
+
+        $isJapaneseAnime = $formattedGenreIds
+            && str_contains($formattedGenreIds, ',16,')
+            && ($originalLanguage === 'ja' || ($originCountry !== null && str_contains($originCountry, ',JP,')));
+
+        if ($isJapaneseAnime) {
+            Cache::forget('media:items:v2:anime:' . md5('|||popular|1'));
+            Cache::forget('media:items:v2:anime:' . md5('|||latest|1'));
+            Cache::forget('media:count:v2:anime:' . md5('||'));
         }
     }
 
     /**
-     * Heal existing media record missing genre_ids or vote_average without re-fetching from TMDB.
+     * Heal existing media record missing genre_ids, vote_average, popularity, or origin columns without re-fetching from TMDB.
      */
     protected function healMediaRecord(Media $media, array $data): void
     {
-        $rawGenres = $data['genres'] ?? [];
-        $genreIds = [];
-        if (is_array($rawGenres)) {
-            foreach ($rawGenres as $g) {
-                if (is_array($g) && isset($g['id'])) {
-                    $genreIds[] = (int) $g['id'];
-                } elseif (is_numeric($g)) {
-                    $genreIds[] = (int) $g;
-                }
-            }
-        }
-        if (empty($genreIds) && !empty($data['genre_ids']) && is_array($data['genre_ids'])) {
-            $genreIds = array_map('intval', $data['genre_ids']);
-        }
-
-        $formattedGenreIds = !empty($genreIds) ? ',' . implode(',', array_unique($genreIds)) . ',' : null;
+        $formattedGenreIds = Media::extractGenreIds($data);
         $voteAvg = isset($data['vote_average']) && is_numeric($data['vote_average'])
             ? round((float) $data['vote_average'], 1)
             : null;
+        $popularity = isset($data['popularity']) && is_numeric($data['popularity'])
+            ? round((float) $data['popularity'], 3)
+            : null;
+        $originalLanguage = !empty($data['original_language']) && is_string($data['original_language'])
+            ? substr(strtolower(trim($data['original_language'])), 0, 10)
+            : null;
+        $originCountry = Media::extractOriginCountry($data);
 
         $updates = [];
         if ($media->genre_ids === null && $formattedGenreIds !== null) {
@@ -157,6 +156,15 @@ class ShowController extends Controller
         }
         if ($media->vote_average === null && $voteAvg !== null) {
             $updates['vote_average'] = $voteAvg;
+        }
+        if ((float) ($media->popularity ?? 0) === 0.0 && $popularity !== null && $popularity > 0) {
+            $updates['popularity'] = $popularity;
+        }
+        if ($media->original_language === null && $originalLanguage !== null) {
+            $updates['original_language'] = $originalLanguage;
+        }
+        if ($media->origin_country === null && $originCountry !== null) {
+            $updates['origin_country'] = $originCountry;
         }
 
         if (!empty($updates)) {

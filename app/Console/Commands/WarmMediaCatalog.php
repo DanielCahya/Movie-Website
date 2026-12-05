@@ -26,7 +26,7 @@ class WarmMediaCatalog extends Command
      *
      * @var string
      */
-    protected $description = 'Pre-populate local database with popular, top-rated, and anime media from TMDB to eliminate real-time user latency';
+    protected $description = 'Pre-populate local database with popular, top-rated, and Japanese anime media from TMDB to eliminate real-time user latency';
 
     /**
      * Execute the console command.
@@ -78,25 +78,17 @@ class WarmMediaCatalog extends Command
         if (in_array($typeOption, ['all', 'anime'], true)) {
             $categories[] = [
                 'type' => 'tv',
-                'name' => 'Top Anime Series',
+                'name' => 'Top Japanese Anime Series',
                 'endpoint' => 'https://api.themoviedb.org/3/discover/tv',
                 'query' => [
                     'with_genres' => 16,
+                    'with_original_language' => 'ja',
                     'sort_by' => 'vote_count.desc',
                 ],
             ];
             $categories[] = [
                 'type' => 'tv',
-                'name' => 'Popular Anime Series',
-                'endpoint' => 'https://api.themoviedb.org/3/discover/tv',
-                'query' => [
-                    'with_genres' => 16,
-                    'sort_by' => 'popularity.desc',
-                ],
-            ];
-            $categories[] = [
-                'type' => 'tv',
-                'name' => 'Japanese Anime Series',
+                'name' => 'Popular Japanese Anime Series',
                 'endpoint' => 'https://api.themoviedb.org/3/discover/tv',
                 'query' => [
                     'with_genres' => 16,
@@ -106,30 +98,36 @@ class WarmMediaCatalog extends Command
             ];
             $categories[] = [
                 'type' => 'movie',
-                'name' => 'Top Anime Movies',
+                'name' => 'Top Japanese Anime Movies',
                 'endpoint' => 'https://api.themoviedb.org/3/discover/movie',
                 'query' => [
                     'with_genres' => 16,
+                    'with_original_language' => 'ja',
                     'sort_by' => 'vote_count.desc',
                 ],
             ];
             $categories[] = [
                 'type' => 'movie',
-                'name' => 'Popular Animated Movies',
+                'name' => 'Popular Japanese Anime Movies',
                 'endpoint' => 'https://api.themoviedb.org/3/discover/movie',
                 'query' => [
                     'with_genres' => 16,
+                    'with_original_language' => 'ja',
                     'sort_by' => 'popularity.desc',
                 ],
             ];
         }
 
-        $totalInserted = 0;
+        $totalUpserted = 0;
         $totalProcessed = 0;
         $showController = $isDeep ? app(ShowController::class) : null;
         $hasPerformanceColumns = Schema::hasTable('media')
             && Schema::hasColumn('media', 'vote_average')
             && Schema::hasColumn('media', 'genre_ids');
+        $hasDiscoveryColumns = Schema::hasTable('media')
+            && Schema::hasColumn('media', 'popularity')
+            && Schema::hasColumn('media', 'original_language')
+            && Schema::hasColumn('media', 'origin_country');
 
         $this->info("Starting catalog warmup: {$pages} page(s) per category [type: {$typeOption}]");
 
@@ -175,11 +173,18 @@ class WarmMediaCatalog extends Command
                         }
 
                         $formattedGenreIds = !empty($rawGenreIds) && is_array($rawGenreIds)
-                            ? ',' . implode(',', array_map('intval', $rawGenreIds)) . ','
+                            ? ',' . implode(',', array_map('intval', array_unique($rawGenreIds))) . ','
                             : null;
                         $voteAvg = isset($item['vote_average']) && is_numeric($item['vote_average'])
                             ? round((float) $item['vote_average'], 1)
                             : null;
+                        $popularity = isset($item['popularity']) && is_numeric($item['popularity'])
+                            ? round((float) $item['popularity'], 3)
+                            : 0;
+                        $originalLanguage = !empty($item['original_language']) && is_string($item['original_language'])
+                            ? substr(strtolower(trim($item['original_language'])), 0, 10)
+                            : (!empty($cat['query']['with_original_language']) ? (string) $cat['query']['with_original_language'] : null);
+                        $originCountry = Media::extractOriginCountry($item);
 
                         $row = [
                             'tmdb_id' => $item['id'],
@@ -196,6 +201,12 @@ class WarmMediaCatalog extends Command
                             $row['genre_ids'] = $formattedGenreIds;
                         }
 
+                        if ($hasDiscoveryColumns) {
+                            $row['popularity'] = $popularity;
+                            $row['original_language'] = $originalLanguage;
+                            $row['origin_country'] = $originCountry;
+                        }
+
                         $insertData[] = $row;
 
                         // If deep warming is requested, fetch full rich details for page 1 items
@@ -208,9 +219,19 @@ class WarmMediaCatalog extends Command
                     }
 
                     if (!empty($insertData)) {
-                        $inserted = Media::insertOrIgnore($insertData);
-                        $totalInserted += $inserted;
-                        $this->line("  Page {$page}: processed " . count($insertData) . " titles ({$inserted} newly inserted)");
+                        if ($hasPerformanceColumns) {
+                            $updateCols = ['title', 'poster_path', 'vote_average', 'genre_ids', 'updated_at'];
+                            if ($hasDiscoveryColumns) {
+                                $updateCols = array_merge($updateCols, ['popularity', 'original_language', 'origin_country']);
+                            }
+                            Media::upsert($insertData, ['tmdb_id', 'media_type'], $updateCols);
+                            $syncedCount = count($insertData);
+                        } else {
+                            $syncedCount = Media::insertOrIgnore($insertData);
+                        }
+
+                        $totalUpserted += $syncedCount;
+                        $this->line("  Page {$page}: processed " . count($insertData) . " titles ({$syncedCount} synced)");
                     }
 
                     // Delay between page requests outside unit tests
@@ -230,7 +251,7 @@ class WarmMediaCatalog extends Command
             ['Metric', 'Count'],
             [
                 ['Total Titles Processed', $totalProcessed],
-                ['New Titles Inserted', $totalInserted],
+                ['Titles Synced', $totalUpserted],
             ]
         );
 

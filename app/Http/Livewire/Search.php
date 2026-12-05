@@ -140,10 +140,17 @@ class Search extends Component
                     'poster_path' => $posterPath,
                 ];
 
-                $genreIds = !empty($item['genre_ids']) && is_array($item['genre_ids'])
-                    ? ',' . implode(',', $item['genre_ids']) . ','
+                $genreIds = Media::extractGenreIds($item);
+                $voteAverage = isset($item['vote_average']) && is_numeric($item['vote_average'])
+                    ? round((float) $item['vote_average'], 1)
                     : null;
-                $voteAverage = isset($item['vote_average']) ? round((float) $item['vote_average'], 1) : null;
+                $popularity = isset($item['popularity']) && is_numeric($item['popularity'])
+                    ? round((float) $item['popularity'], 3)
+                    : 0;
+                $originalLanguage = !empty($item['original_language']) && is_string($item['original_language'])
+                    ? substr(strtolower(trim($item['original_language'])), 0, 10)
+                    : null;
+                $originCountry = Media::extractOriginCountry($item);
 
                 $insertData[] = [
                     'tmdb_id' => $tmdbId,
@@ -151,7 +158,10 @@ class Search extends Component
                     'title' => $title,
                     'poster_path' => $posterPath,
                     'vote_average' => $voteAverage,
+                    'popularity' => $popularity,
                     'genre_ids' => $genreIds,
+                    'original_language' => $originalLanguage,
+                    'origin_country' => $originCountry,
                     'data' => json_encode($item),
                     'created_at' => $now,
                     'updated_at' => $now,
