@@ -224,6 +224,11 @@ class AdminController extends Controller
             }
 
             $results = $response->json('results') ?? [];
+            if ($mediaType === 'multi') {
+                $results = array_values(array_filter($results, function ($item) {
+                    return is_array($item) && in_array($item['media_type'] ?? '', ['movie', 'tv'], true);
+                }));
+            }
             if (!empty($results)) {
                 $defaultType = ($mediaType === 'tv' || $mediaType === 'anime') ? 'tv' : 'movie';
                 $this->syncLocalMedia($results, $defaultType);
@@ -843,6 +848,103 @@ class AdminController extends Controller
             'selectedGenre' => $genreId,
             'selectedSort' => $sort,
             'searchQuery' => $search,
+        ]);
+    }
+
+    /**
+     * Full-page search results across movies and TV shows (triggered when user submits/presses Enter in navbar search).
+     */
+    public function search(Request $request)
+    {
+        $search = trim((string) ($request->query('q') ?? $request->query('search', '')));
+        $type = (string) $request->query('type', '');
+        $sort = (string) $request->query('sort', 'relevance');
+
+        $allowedTypes = ['movie', 'tv'];
+        $activeType = in_array($type, $allowedTypes, true) ? $type : '';
+
+        $page = max(1, (int) $request->query('page', 1));
+        $perPage = 24;
+
+        $results = new LengthAwarePaginator([], 0, $perPage, $page, [
+            'path' => $request->url(),
+            'query' => $request->query(),
+        ]);
+
+        if ($search !== '') {
+            try {
+                if (Schema::hasTable('media')) {
+                    $localCheck = Media::where('title', 'like', "%{$search}%");
+                    if ($activeType !== '') {
+                        $localCheck->where('media_type', $activeType);
+                    } else {
+                        $localCheck->whereIn('media_type', $allowedTypes);
+                    }
+
+                    if ($localCheck->count() === 0) {
+                        $this->autoDiscoverFromTmdb($search, $activeType !== '' ? $activeType : 'multi');
+                    }
+
+                    $query = Media::query();
+                    if ($activeType !== '') {
+                        $query->where('media_type', $activeType);
+                    } else {
+                        $query->whereIn('media_type', $allowedTypes);
+                    }
+
+                    $query->where('title', 'like', "%{$search}%");
+
+                    if ($sort === 'popular') {
+                        if ($this->hasDiscoveryColumns()) {
+                            $query->orderBy('popularity', 'desc')->orderBy('id', 'desc');
+                        } else {
+                            $query->latest('id');
+                        }
+                    } elseif ($sort === 'rating') {
+                        if ($this->hasPerformanceColumns()) {
+                            $query->orderBy('vote_average', 'desc')->orderBy('id', 'desc');
+                        } else {
+                            $query->latest('id');
+                        }
+                    } elseif ($sort === 'title_asc') {
+                        $query->orderBy('title', 'asc')->orderBy('id', 'desc');
+                    } elseif ($sort === 'title_desc') {
+                        $query->orderBy('title', 'desc')->orderBy('id', 'desc');
+                    } elseif ($sort === 'latest') {
+                        $query->latest('id');
+                    } else {
+                        $query->orderByRaw('CASE WHEN title LIKE ? THEN 0 ELSE 1 END', [$search . '%']);
+                        if ($this->hasDiscoveryColumns()) {
+                            $query->orderBy('popularity', 'desc');
+                        }
+                        $query->orderBy('id', 'desc');
+                    }
+
+                    $selectCols = ['id', 'tmdb_id', 'title', 'poster_path', 'vote_average', 'media_type'];
+                    $total = (clone $query)->count();
+                    $items = (clone $query)->select($selectCols)->forPage($page, $perPage)->get();
+
+                    $results = new LengthAwarePaginator(
+                        $items,
+                        $total,
+                        $perPage,
+                        $page,
+                        [
+                            'path' => $request->url(),
+                            'query' => $request->query(),
+                        ]
+                    );
+                }
+            } catch (\Throwable $e) {
+                Log::warning("Error executing search page query for '{$search}': " . $e->getMessage());
+            }
+        }
+
+        return view('search.index', [
+            'results' => $results,
+            'searchQuery' => $search,
+            'selectedType' => $activeType,
+            'selectedSort' => $sort,
         ]);
     }
 }

@@ -50,6 +50,7 @@ Route::get('/home', [AdminController::class, 'index']);
 Route::get('/tvshow', [AdminController::class, 'tvshow']);
 Route::get('/animation', [AdminController::class, 'animation']);
 Route::get('/movieList', [AdminController::class, 'movieList']);
+Route::get('/search', [AdminController::class, 'search'])->name('search');
 
 // Clean URL Case Redirections
 Route::redirect('/Animation', '/animation', 301);

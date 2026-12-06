@@ -19,7 +19,8 @@
                 <div class="lg:col-span-3 relative">
                     <select 
                         name="genre" 
-                        class="w-full appearance-none bg-slate-900/90 border border-slate-700/80 rounded-xl pl-4 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand transition-all cursor-pointer"
+                        aria-label="Filter by genre"
+                        class="filter-select w-full appearance-none bg-slate-900/90 border border-slate-700/80 rounded-xl pl-4 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand transition-all cursor-pointer"
                     >
                         <option value="">All Genres</option>
                         @foreach ($genresTv ?? $genres ?? [] as $id => $genreItem)
@@ -32,7 +33,7 @@
                             </option>
                         @endforeach
                     </select>
-                    <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-4 text-gray-400">
+                    <div class="select-chevron pointer-events-none absolute inset-y-0 right-0 flex items-center pr-4 text-gray-400">
                         <i class="bx bx-chevron-down text-lg"></i>
                     </div>
                 </div>
@@ -41,7 +42,8 @@
                 <div class="lg:col-span-2 relative">
                     <select 
                         name="sort" 
-                        class="w-full appearance-none bg-slate-900/90 border border-slate-700/80 rounded-xl pl-4 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand transition-all cursor-pointer"
+                        aria-label="Sort TV shows"
+                        class="filter-select w-full appearance-none bg-slate-900/90 border border-slate-700/80 rounded-xl pl-4 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand transition-all cursor-pointer"
                     >
                         <option value="popular" {{ ($selectedSort ?? 'popular') === 'popular' ? 'selected' : '' }}>Most Popular</option>
                         <option value="latest" {{ ($selectedSort ?? '') === 'latest' ? 'selected' : '' }}>Recently Added</option>
@@ -49,7 +51,7 @@
                         <option value="title_asc" {{ ($selectedSort ?? '') === 'title_asc' ? 'selected' : '' }}>Title (A - Z)</option>
                         <option value="title_desc" {{ ($selectedSort ?? '') === 'title_desc' ? 'selected' : '' }}>Title (Z - A)</option>
                     </select>
-                    <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-4 text-gray-400">
+                    <div class="select-chevron pointer-events-none absolute inset-y-0 right-0 flex items-center pr-4 text-gray-400">
                         <i class="bx bx-chevron-down text-lg"></i>
                     </div>
                 </div>
@@ -104,7 +106,7 @@
                     }
                 @endphp
                 <a wire:navigate.hover href="{{ route('watch', ['type' => 'tv', 'id' => $tmdbId]) }}" class="spotlight-card block relative cursor-pointer group">
-                    <div x-data="{ loaded: false }" class="relative rounded-xl overflow-hidden mb-3 aspect-[2/3] bg-brand-card shadow-lg ring-1 ring-white/5 transition-all duration-300">
+                    <div x-data="{ loaded: false }" class="relative rounded-xl overflow-hidden mb-3 aspect-[2/3] bg-brand-card shadow-lg ring-1 ring-white/5 group-hover:ring-2 group-hover:ring-brand group-focus-visible:ring-2 group-focus-visible:ring-brand transition-all duration-200">
                         <div x-show="!loaded" class="absolute inset-0 bg-gray-800 animate-pulse"></div>
                         @if(!empty($poster))
                             <img 
@@ -130,8 +132,8 @@
                             </div>
                         @endif
 
-                        <div class="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
-                            <i class="bx bx-play-circle text-5xl text-brand drop-shadow-md"></i>
+                        <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center pointer-events-none">
+                            <i class="bx bx-play-circle text-5xl text-brand drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]"></i>
                         </div>
                     </div>
                     <h3 class="text-white font-semibold text-sm md:text-base truncate transition-colors group-hover:text-brand" title="{{ $title }}">

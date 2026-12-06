@@ -91,15 +91,15 @@
             $imgSrc = $safePoster ? 'https://image.tmdb.org/t/p/w500/' . $safePoster : 'https://via.placeholder.com/500x750?text=No+Poster';
             
             return '
-                <a href="'.$url.'" onclick="this.querySelector(\'img\').style.viewTransitionName = \'poster-'.$safeType.'-'.$id.'\'" class="movie-card flex-none w-36 md:w-48 xl:w-56 cursor-pointer snap-start opacity-0 transition-all duration-300 hover:scale-[1.08] hover:-translate-y-2 group">
-                    <div x-data="{ loaded: false }" class="relative rounded-xl overflow-hidden mb-3 aspect-[2/3] bg-brand-card shadow-lg ring-1 ring-white/5 group-hover:ring-brand/80 group-hover:shadow-[0_0_20px_rgba(6,182,212,0.4)] transition-all duration-300">
+                <a href="'.$url.'" onclick="this.querySelector(\'img\').style.viewTransitionName = \'poster-'.$safeType.'-'.$id.'\'" class="movie-card flex-none w-36 md:w-48 xl:w-56 cursor-pointer snap-start opacity-0 transition-all duration-200 group focus-visible:outline-none">
+                    <div x-data="{ loaded: false }" class="relative rounded-xl overflow-hidden mb-3 aspect-[2/3] bg-brand-card shadow-lg ring-1 ring-white/5 group-hover:ring-2 group-hover:ring-brand group-focus-visible:ring-2 group-focus-visible:ring-brand transition-all duration-200">
                         <!-- Skeleton Loader -->
                         <div x-show="!loaded" class="absolute inset-0 bg-gray-800 animate-pulse"></div>
                         
-                        <img x-init="$el.complete && (loaded = true)" @load="loaded = true" :class="loaded ? \'opacity-100\' : \'opacity-0\'" src="'.$imgSrc.'" alt="'.$safeTitle.'" class="w-full h-full object-cover transition-all duration-500 group-hover:scale-110" loading="lazy">
+                        <img x-init="$el.complete && (loaded = true)" @load="loaded = true" :class="loaded ? \'opacity-100\' : \'opacity-0\'" src="'.$imgSrc.'" alt="'.$safeTitle.'" class="w-full h-full object-cover transition-opacity duration-500" loading="lazy">
                         <!-- Play Overlay -->
-                        <div class="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
-                            <i class="bx bx-play-circle text-5xl text-brand drop-shadow-md"></i>
+                        <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center pointer-events-none">
+                            <i class="bx bx-play-circle text-5xl text-brand drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]"></i>
                         </div>
                     </div>
                     <h3 class="text-white font-semibold text-sm md:text-base truncate" title="'.$safeTitle.'">'.$safeTitle.'</h3>

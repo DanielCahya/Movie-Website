@@ -58,106 +58,224 @@
         });
     </script>
     <style>
-        /* Aggressive Spotlight Effect for Movie Cards */
-        .spotlight-group:has(.spotlight-card:hover) .spotlight-card:not(:hover) {
-            transform: scale(0.85) !important;
-            opacity: 0.3 !important;
-        }
-        .spotlight-card {
-            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1) !important;
-            will-change: transform, opacity;
-        }
-        .spotlight-card:hover {
-            transform: scale(1.2) translateY(-12px) !important;
-            opacity: 1 !important;
-            z-index: 50 !important;
-        }
-        /* Fix clipping in scrollable carousels */
-        .spotlight-scroll-container {
-            padding-top: 2rem !important;
-            padding-bottom: 3rem !important;
-            margin-top: -2rem !important;
-            margin-bottom: -3rem !important;
-            clip-path: inset(-3rem -3rem -3rem -3rem);
+        /* Card hover focus/edge highlight matching search input ring */
+        .spotlight-card:focus-visible {
+            outline: none;
         }
 
-        /* ── Navbar Active Spotlight ── */
+        /* ── Branded Filter Select & Rounded Picker ── */
+        select.filter-select {
+            color-scheme: dark;
+        }
+        @supports (appearance: base-select) {
+            select.filter-select,
+            select.filter-select::picker(select) {
+                appearance: base-select;
+            }
+            select.filter-select {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                width: 100%;
+                padding-inline-end: 0.875rem;
+            }
+            select.filter-select ~ .select-chevron {
+                display: none;
+            }
+            select.filter-select::picker-icon {
+                color: #9ca3af;
+                margin-inline-start: auto;
+                transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
+            }
+            select.filter-select:open::picker-icon {
+                transform: rotate(180deg);
+                color: #06b6d4;
+            }
+            select.filter-select::picker(select) {
+                background-color: #0f172a;
+                color: #f8fafc;
+                border: 1px solid rgba(51, 65, 85, 0.9);
+                border-radius: 0.75rem;
+                padding: 0.375rem;
+                margin-block: 0.375rem;
+                min-inline-size: anchor-size(width);
+                max-block-size: 18rem;
+                scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+                box-shadow: 0 20px 35px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
+                opacity: 0;
+                transform: translateY(-4px);
+                transition:
+                    display 180ms,
+                    overlay 180ms,
+                    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+                transition-behavior: allow-discrete;
+            }
+            select.filter-select:open::picker(select) {
+                opacity: 1;
+                transform: translateY(0);
+            }
+            @starting-style {
+                select.filter-select:open::picker(select) {
+                    opacity: 0;
+                    transform: translateY(-4px);
+                }
+            }
+            select.filter-select option {
+                padding: 0.5rem 0.75rem;
+                border-radius: 0.5rem;
+                color: #e2e8f0;
+                font-size: 0.875rem;
+                cursor: pointer;
+                transition: background-color 140ms ease, color 140ms ease;
+            }
+            select.filter-select option:hover,
+            select.filter-select option:focus-visible {
+                background-color: rgba(6, 182, 212, 0.14);
+                color: #ffffff;
+            }
+            select.filter-select option:checked {
+                background-color: rgba(6, 182, 212, 0.2);
+                color: #22d3ee;
+                font-weight: 600;
+            }
+            select.filter-select option::checkmark {
+                color: #06b6d4;
+                margin-inline-end: 0.375rem;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                select.filter-select::picker(select),
+                select.filter-select::picker-icon {
+                    transition: none;
+                }
+            }
+            @media (forced-colors: active) {
+                select.filter-select::picker(select) {
+                    border: 1px solid CanvasText;
+                }
+                select.filter-select option:checked {
+                    outline: 2px solid Highlight;
+                }
+            }
+        }
+
+        :root {
+            --nav-link-color: rgba(203, 213, 225, 0.78);
+            --nav-link-hover-color: #ffffff;
+            --nav-link-hover-line: rgba(255, 255, 255, 0.45);
+            --nav-link-active-color: #ffffff;
+            --nav-accent: #06b6d4;
+            --nav-focus-ring: #22d3ee;
+        }
+
+        /* ── Navbar Plain Text Links & Clean Underline Indicator ── */
+        .nav-list {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
         .nav-link {
             position: relative;
+            display: inline-flex;
+            align-items: center;
             padding: 0.5rem 0.75rem;
             font-size: 0.9375rem;
             font-weight: 500;
-            color: rgba(209,213,219,1);
+            line-height: 1.25rem;
+            color: var(--nav-link-color);
             text-decoration: none;
-            border-radius: 0.5rem;
-            transition: color 0.2s ease;
+            white-space: nowrap;
+            border-radius: 0.25rem;
+            transition: color 180ms ease-out;
         }
-        .nav-link::before {
-            content: '';
-            position: absolute;
-            inset: 0;
-            border-radius: 0.5rem;
-            background: rgba(6, 182, 212, 0);
-            transition: background 0.25s ease;
-            pointer-events: none;
-        }
-        /* Glowing underline bar */
         .nav-link::after {
             content: '';
             position: absolute;
-            bottom: -1px;
-            left: 50%;
-            transform: translateX(-50%) scaleX(0);
-            width: 70%;
-            height: 2px;
-            border-radius: 9999px;
-            background: linear-gradient(90deg, transparent, #06b6d4, transparent);
-            box-shadow: 0 0 8px 2px rgba(6,182,212,0.6);
-            transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+            left: 0.75rem;
+            right: 0.75rem;
+            bottom: 0.2rem;
+            height: 0;
+            border-bottom: 2px solid transparent;
+            transform: scaleX(0);
+            transform-origin: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 180ms ease-out, border-color 180ms ease-out;
         }
-        .nav-link:hover {
-            color: #ffffff;
+        @media (prefers-reduced-motion: no-preference) {
+            .nav-link {
+                transition: color 180ms ease-out, scale 150ms cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            .nav-link::after {
+                transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out, border-color 180ms ease-out;
+            }
+            .nav-link:active {
+                scale: 0.97;
+            }
         }
-        .nav-link:hover::before {
-            background: rgba(6, 182, 212, 0.08);
+        .nav-link:not([aria-current="page"], .active):hover {
+            color: var(--nav-link-hover-color);
         }
-        .nav-link:hover::after {
-            transform: translateX(-50%) scaleX(1);
+        .nav-link:not([aria-current="page"], .active):hover::after {
+            border-bottom-color: var(--nav-link-hover-line);
+            transform: scaleX(1);
+            opacity: 1;
         }
-        /* Active state */
-        .nav-link.active {
-            color: #ffffff !important;
+        .nav-link:is([aria-current="page"], .active) {
+            color: var(--nav-link-active-color);
             font-weight: 600;
         }
-        .nav-link.active::before {
-            background: rgba(6, 182, 212, 0.13);
-            box-shadow: 0 0 18px 4px rgba(6,182,212,0.13);
+        .nav-link:is([aria-current="page"], .active)::after {
+            border-bottom-color: var(--nav-accent);
+            transform: scaleX(1);
+            opacity: 1;
         }
-        .nav-link.active::after {
-            transform: translateX(-50%) scaleX(1);
-            background: linear-gradient(90deg, transparent, #06b6d4, transparent);
-            box-shadow: 0 0 12px 3px rgba(6,182,212,0.75);
+        .nav-link:focus-visible,
+        .nav-link-mobile:focus-visible,
+        .nav-menu-toggle:focus-visible {
+            outline: 2px solid var(--nav-focus-ring);
+            outline-offset: 2px;
         }
-        /* Mobile active state */
+        /* Mobile navigation links */
         .nav-link-mobile {
             display: block;
             padding: 0.5rem 0.75rem;
             font-size: 0.9375rem;
             font-weight: 500;
-            border-radius: 0.5rem;
-            color: rgba(209,213,219,1);
-            transition: color 0.2s, background 0.2s;
+            border-radius: 0.25rem;
+            color: var(--nav-link-color);
+            text-decoration: none;
+            border-left: 2px solid transparent;
+            transition: color 180ms ease-out, border-color 180ms ease-out;
         }
-        .nav-link-mobile:hover {
-            color: #fff;
-            background: rgba(255,255,255,0.05);
+        .nav-link-mobile:not([aria-current="page"], .active):hover {
+            color: var(--nav-link-hover-color);
+            border-left-color: var(--nav-link-hover-line);
         }
-        .nav-link-mobile.active {
-            color: #06b6d4 !important;
-            background: rgba(6,182,212,0.10) !important;
+        .nav-link-mobile:is([aria-current="page"], .active) {
+            color: var(--nav-accent);
+            border-left-color: var(--nav-accent);
             font-weight: 600;
-            border-left: 3px solid #06b6d4;
-            padding-left: calc(0.75rem - 3px);
+        }
+        @media (forced-colors: active) {
+            .nav-link:not([aria-current="page"], .active):hover::after {
+                border-bottom-color: Highlight;
+            }
+            .nav-link:is([aria-current="page"], .active)::after {
+                border-bottom-color: Highlight;
+            }
+            .nav-link-mobile:not([aria-current="page"], .active):hover,
+            .nav-link-mobile:is([aria-current="page"], .active) {
+                border-left-color: Highlight;
+            }
+            .nav-link:focus-visible,
+            .nav-link-mobile:focus-visible,
+            .nav-menu-toggle:focus-visible {
+                outline: 2px solid Highlight;
+            }
         }
     </style>
     @php
@@ -194,13 +312,13 @@
 <body class="bg-brand-bg text-white font-sans antialiased min-h-screen flex flex-col">
 
     <!-- Navigation Bar -->
-    <nav x-data="{ mobileMenuOpen: false }" class="fixed top-0 left-0 w-full z-50 bg-brand-bg/60 backdrop-blur-xl border-b border-white/10 transition-all duration-300 shadow-[0_4px_30px_rgba(0,0,0,0.1)]">
+    <nav x-data="{ mobileMenuOpen: false }" aria-label="Primary" class="fixed top-0 left-0 w-full z-50 bg-brand-bg/60 backdrop-blur-xl border-b border-white/10 transition-all duration-300 shadow-[0_4px_30px_rgba(0,0,0,0.1)]">
         <div class="w-full px-4 sm:px-8 lg:px-12 xl:px-16">
             <div class="flex items-center justify-between h-16">
                 <!-- Mobile Menu Button & Logo -->
                 <div class="flex items-center gap-3 md:hidden">
-                    <button @click="mobileMenuOpen = !mobileMenuOpen" class="text-gray-300 hover:text-white focus:outline-none">
-                        <i class='bx text-2xl' :class="mobileMenuOpen ? 'bx-x' : 'bx-menu'"></i>
+                    <button type="button" @click="mobileMenuOpen = !mobileMenuOpen" :aria-expanded="mobileMenuOpen.toString()" aria-controls="mobile-nav-menu" aria-label="Toggle menu" class="nav-menu-toggle text-gray-300 hover:text-white rounded-lg p-1">
+                        <i class='bx text-2xl' aria-hidden="true" :class="mobileMenuOpen ? 'bx-x' : 'bx-menu'"></i>
                     </button>
                     <a wire:navigate.hover href="{{ url('home') }}" class="text-xl font-bold tracking-tighter text-white">
                         Ga<span class="text-brand">li</span>we
@@ -215,15 +333,17 @@
                 </div>
                 
                 <!-- Desktop Menu -->
-                <div class="hidden md:flex flex-grow justify-center space-x-2">
-                    <a wire:navigate.hover href="{{ url('home') }}" class="nav-link {{ request()->is('home') || request()->is('/') ? 'active' : '' }}">Home</a>
-                    <a wire:navigate.hover href="{{ url('tvshow') }}" class="nav-link {{ request()->is('tvshow') ? 'active' : '' }}">TV Shows</a>
-                    <a wire:navigate.hover href="{{ url('movieList') }}" class="nav-link {{ request()->is('movieList') ? 'active' : '' }}">Movies</a>
-                    <a wire:navigate.hover href="{{ url('animation') }}" class="nav-link {{ request()->is('animation') ? 'active' : '' }}">Anime</a>
-                    <a wire:navigate.hover href="{{ route('forum.index') }}" class="nav-link {{ request()->is('forum*') ? 'active' : '' }}">Community</a>
-                    @if(auth()->check() && in_array(auth()->user()->role, ['admin', 'superadmin']))
-                    <a wire:navigate.hover href="{{ url('admin') }}" class="nav-link {{ request()->is('admin*') ? 'active' : '' }}">Admin</a>
-                    @endif
+                <div class="hidden md:flex flex-grow justify-center">
+                    <ul class="nav-list">
+                        <li><a wire:navigate.hover href="{{ url('home') }}" @if(request()->is('home') || request()->is('/')) aria-current="page" @endif class="nav-link {{ request()->is('home') || request()->is('/') ? 'active' : '' }}">Home</a></li>
+                        <li><a wire:navigate.hover href="{{ url('tvshow') }}" @if(request()->is('tvshow')) aria-current="page" @endif class="nav-link {{ request()->is('tvshow') ? 'active' : '' }}">TV Shows</a></li>
+                        <li><a wire:navigate.hover href="{{ url('movieList') }}" @if(request()->is('movieList')) aria-current="page" @endif class="nav-link {{ request()->is('movieList') ? 'active' : '' }}">Movies</a></li>
+                        <li><a wire:navigate.hover href="{{ url('animation') }}" @if(request()->is('animation')) aria-current="page" @endif class="nav-link {{ request()->is('animation') ? 'active' : '' }}">Anime</a></li>
+                        <li><a wire:navigate.hover href="{{ route('forum.index') }}" @if(request()->is('forum*')) aria-current="page" @endif class="nav-link {{ request()->is('forum*') ? 'active' : '' }}">Community</a></li>
+                        @if(auth()->check() && in_array(auth()->user()->role, ['admin', 'superadmin']))
+                        <li><a wire:navigate.hover href="{{ url('admin') }}" @if(request()->is('admin*')) aria-current="page" @endif class="nav-link {{ request()->is('admin*') ? 'active' : '' }}">Admin</a></li>
+                        @endif
+                    </ul>
                 </div>
                 
                 <!-- Right Side Actions -->
@@ -284,7 +404,8 @@
         </div>
 
         <!-- Mobile Menu Dropdown -->
-        <div x-show="mobileMenuOpen" 
+        <div id="mobile-nav-menu"
+             x-show="mobileMenuOpen" 
              x-transition:enter="transition ease-out duration-200"
              x-transition:enter-start="opacity-0 -translate-y-2"
              x-transition:enter-end="opacity-100 translate-y-0"
@@ -295,16 +416,16 @@
              style="display: none;">
             <div class="px-4 py-4 space-y-1 flex flex-col">
                 <livewire:search />
-                <div class="pt-2 space-y-1">
-                    <a wire:navigate.hover href="{{ url('home') }}" class="nav-link-mobile {{ request()->is('home') || request()->is('/') ? 'active' : '' }}">Home</a>
-                    <a wire:navigate.hover href="{{ url('tvshow') }}" class="nav-link-mobile {{ request()->is('tvshow') ? 'active' : '' }}">TV Shows</a>
-                    <a wire:navigate.hover href="{{ url('movieList') }}" class="nav-link-mobile {{ request()->is('movieList') ? 'active' : '' }}">Movies</a>
-                    <a wire:navigate.hover href="{{ url('animation') }}" class="nav-link-mobile {{ request()->is('animation') ? 'active' : '' }}">Anime</a>
-                    <a wire:navigate.hover href="{{ route('forum.index') }}" class="nav-link-mobile {{ request()->is('forum*') ? 'active' : '' }}">Community</a>
+                <ul class="pt-2 space-y-1 list-none m-0 p-0">
+                    <li><a wire:navigate.hover href="{{ url('home') }}" @if(request()->is('home') || request()->is('/')) aria-current="page" @endif class="nav-link-mobile {{ request()->is('home') || request()->is('/') ? 'active' : '' }}">Home</a></li>
+                    <li><a wire:navigate.hover href="{{ url('tvshow') }}" @if(request()->is('tvshow')) aria-current="page" @endif class="nav-link-mobile {{ request()->is('tvshow') ? 'active' : '' }}">TV Shows</a></li>
+                    <li><a wire:navigate.hover href="{{ url('movieList') }}" @if(request()->is('movieList')) aria-current="page" @endif class="nav-link-mobile {{ request()->is('movieList') ? 'active' : '' }}">Movies</a></li>
+                    <li><a wire:navigate.hover href="{{ url('animation') }}" @if(request()->is('animation')) aria-current="page" @endif class="nav-link-mobile {{ request()->is('animation') ? 'active' : '' }}">Anime</a></li>
+                    <li><a wire:navigate.hover href="{{ route('forum.index') }}" @if(request()->is('forum*')) aria-current="page" @endif class="nav-link-mobile {{ request()->is('forum*') ? 'active' : '' }}">Community</a></li>
                     @if(auth()->check() && in_array(auth()->user()->role, ['admin', 'superadmin']))
-                    <a wire:navigate.hover href="{{ url('admin') }}" class="nav-link-mobile {{ request()->is('admin*') ? 'active' : '' }}">Admin</a>
+                    <li><a wire:navigate.hover href="{{ url('admin') }}" @if(request()->is('admin*')) aria-current="page" @endif class="nav-link-mobile {{ request()->is('admin*') ? 'active' : '' }}">Admin</a></li>
                     @endif
-                </div>
+                </ul>
                 
                 @guest
                 <div class="pt-4 mt-2 border-t border-white/10 flex flex-col gap-3">

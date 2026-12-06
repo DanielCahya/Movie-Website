@@ -22,11 +22,11 @@
                             $url = route('watch', ['type' => $type, 'id' => $item['id']]);
                         @endphp
                         
-                        <a href="{{ $url }}" class="group block relative overflow-hidden rounded-xl bg-brand-card ring-1 ring-white/10 hover:ring-brand/50 transition-all duration-300">
+                        <a href="{{ $url }}" class="group block relative overflow-hidden rounded-xl bg-brand-card ring-1 ring-white/10 hover:ring-2 hover:ring-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-all duration-200">
                             <!-- Poster Container -->
                             <div x-data="{ loaded: false }" class="relative aspect-[2/3] overflow-hidden bg-brand-card">
                                 <div x-show="!loaded" class="absolute inset-0 bg-gray-800 animate-pulse z-10"></div>
-                                <img x-init="$el.complete && (loaded = true)" @load="loaded = true" :class="loaded ? 'opacity-100' : 'opacity-0'" src="{{ $poster }}" alt="{{ $title }}" class="w-full h-full object-cover transform group-hover:scale-110 transition-all duration-500">
+                                <img x-init="$el.complete && (loaded = true)" @load="loaded = true" :class="loaded ? 'opacity-100' : 'opacity-0'" src="{{ $poster }}" alt="{{ $title }}" class="w-full h-full object-cover transition-opacity duration-500">
                                 <!-- Top Badges -->
                                 <div class="absolute top-2 left-2 flex gap-1">
                                     <span class="bg-brand text-gray-900 text-[10px] font-black uppercase px-2 py-0.5 rounded shadow">{{ $type }}</span>
@@ -38,7 +38,7 @@
                                 </div>
                                 
                                 <!-- Play Overlay -->
-                                <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
+                                <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center pointer-events-none">
                                     <div class="w-12 h-12 rounded-full bg-brand/90 flex items-center justify-center text-gray-900 shadow-[0_0_15px_rgba(6,182,212,0.5)] transform scale-75 group-hover:scale-100 transition-transform duration-300 delay-100">
                                         <i class='bx bx-play text-2xl ml-1'></i>
                                     </div>
