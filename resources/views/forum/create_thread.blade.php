@@ -31,7 +31,7 @@
             <div class="space-y-1.5">
                 <label for="category_id" class="block text-sm font-semibold text-gray-300">Category <span class="text-brand">*</span></label>
                 <div class="relative">
-                    <select id="category_id" name="category_id" class="w-full bg-gray-900/80 border border-gray-700 rounded-xl p-4 text-white appearance-none focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors shadow-inner" required>
+                    <select id="category_id" name="category_id" class="filter-select w-full bg-gray-900/80 border border-gray-700 rounded-xl p-4 text-white appearance-none focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors shadow-inner" required>
                         <option value="" disabled selected class="text-gray-500">Select a category for your thread...</option>
                         @foreach($categories as $category)
                             <option value="{{ $category->id }}" {{ request('category') == $category->id ? 'selected' : '' }}>
@@ -39,7 +39,7 @@
                             </option>
                         @endforeach
                     </select>
-                    <div class="absolute inset-y-0 right-0 flex items-center px-4 pointer-events-none text-gray-400">
+                    <div class="select-chevron absolute inset-y-0 right-0 flex items-center px-4 pointer-events-none text-gray-400">
                         <i class='bx bx-chevron-down text-xl'></i>
                     </div>
                 </div>

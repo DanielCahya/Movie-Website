@@ -128,4 +128,102 @@ class NavbarSearchTest extends TestCase
             ->assertSee('No results found for')
             ->assertSee('NonexistentMovie123');
     }
+
+    public function test_navbar_search_renders_submittable_form_for_enter_key()
+    {
+        Livewire::test(Search::class)
+            ->assertStatus(200)
+            ->assertSee('action="' . route('search') . '"', false)
+            ->assertSee('name="q"', false);
+    }
+
+    public function test_search_page_returns_local_movies_and_tv_shows()
+    {
+        Http::fake();
+
+        Media::create([
+            'tmdb_id' => 201,
+            'media_type' => 'movie',
+            'title' => 'The Amazing Spider-Man',
+            'poster_path' => '/amazing.jpg',
+            'data' => ['id' => 201, 'title' => 'The Amazing Spider-Man'],
+        ]);
+
+        Media::create([
+            'tmdb_id' => 202,
+            'media_type' => 'tv',
+            'title' => 'Spider-Man: The Animated Series',
+            'poster_path' => '/spidey-tv.jpg',
+            'data' => ['id' => 202, 'name' => 'Spider-Man: The Animated Series'],
+        ]);
+
+        Media::create([
+            'tmdb_id' => 203,
+            'media_type' => 'movie',
+            'title' => 'Batman Begins',
+            'poster_path' => '/batman.jpg',
+            'data' => ['id' => 203, 'title' => 'Batman Begins'],
+        ]);
+
+        $response = $this->get('/search?q=Spider');
+
+        $response->assertStatus(200);
+        $response->assertSee('Spider-Man: The Animated Series');
+        $response->assertSee('The Amazing Spider-Man');
+        $response->assertDontSee('Batman Begins');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_search_page_falls_back_to_tmdb_and_filters_out_people()
+    {
+        Http::fake([
+            'https://api.themoviedb.org/3/search/multi*' => Http::response([
+                'page' => 1,
+                'results' => [
+                    [
+                        'id' => 88881,
+                        'media_type' => 'movie',
+                        'title' => 'Oppenheimer',
+                        'poster_path' => '/oppenheimer.jpg',
+                        'vote_average' => 8.1,
+                        'genre_ids' => [18, 36],
+                    ],
+                    [
+                        'id' => 88882,
+                        'media_type' => 'person',
+                        'name' => 'Christopher Nolan',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        config(['services.tmdb.token' => 'fake-token']);
+
+        $response = $this->get('/search?q=Oppenheimer');
+
+        $response->assertStatus(200);
+        $response->assertSee('Oppenheimer');
+        $response->assertDontSee('Christopher Nolan');
+
+        $this->assertDatabaseHas('media', [
+            'tmdb_id' => 88881,
+            'media_type' => 'movie',
+            'title' => 'Oppenheimer',
+        ]);
+        $this->assertDatabaseMissing('media', [
+            'tmdb_id' => 88882,
+        ]);
+    }
+
+    public function test_search_page_with_empty_query_prompts_user_without_tmdb_calls()
+    {
+        Http::fake();
+
+        $response = $this->get('/search');
+
+        $response->assertStatus(200);
+        $response->assertSee('Search Galiwe');
+        Http::assertNothingSent();
+    }
 }
