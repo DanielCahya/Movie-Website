@@ -2,15 +2,20 @@
 
 namespace App\Http\Livewire;
 
+use App\Jobs\SyncMediaItemsJob;
 use App\Models\Media;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Component;
 
 class Search extends Component
 {
     public $search = '';
+
+    private static ?bool $hasFulltextTitleIndex = null;
 
     public function render()
     {
@@ -20,16 +25,44 @@ class Search extends Component
         if (mb_strlen($term) >= 2) {
             $cacheKey = 'navbar:search:v1:' . md5(mb_strtolower($term));
 
-            $hasilcari = app()->runningUnitTests()
-                ? $this->performSearch($term)
-                : Cache::remember($cacheKey, now()->addMinutes(30), function () use ($term) {
-                    return $this->performSearch($term);
-                });
+            if (app()->runningUnitTests()) {
+                $hasilcari = $this->performSearch($term);
+            } else {
+                $cached = Cache::get($cacheKey);
+                if (is_array($cached) && !empty($cached)) {
+                    $hasilcari = $cached;
+                } else {
+                    $hasilcari = $this->performSearch($term);
+                    if (!empty($hasilcari)) {
+                        Cache::put($cacheKey, $hasilcari, now()->addMinutes(30));
+                    }
+                }
+            }
         }
 
         return view('livewire.search', [
             'hasilcari' => collect($hasilcari)->take(10),
         ]);
+    }
+
+    /**
+     * Check if the FULLTEXT index on media.title exists (MySQL only).
+     */
+    protected function hasFulltextTitleIndex(): bool
+    {
+        if (self::$hasFulltextTitleIndex === null) {
+            try {
+                if (DB::connection()->getDriverName() === 'mysql' && Schema::hasTable('media')) {
+                    $results = DB::select("SHOW INDEX FROM `media` WHERE Key_name = 'ft_media_title'");
+                    self::$hasFulltextTitleIndex = !empty($results);
+                } else {
+                    self::$hasFulltextTitleIndex = false;
+                }
+            } catch (\Throwable $e) {
+                self::$hasFulltextTitleIndex = false;
+            }
+        }
+        return self::$hasFulltextTitleIndex;
     }
 
     /**
@@ -51,16 +84,35 @@ class Search extends Component
 
             $totalFound = $prefixMatches->count();
 
-            // 2. Substring match if prefix match produced fewer than 10 items
+            // 2. Fulltext (MySQL) or substring fallback if prefix match produced fewer than 10 items
             if ($totalFound < 10) {
                 $excludeIds = $prefixMatches->pluck('tmdb_id')->toArray();
                 $remainingLimit = 10 - $totalFound;
 
-                $substringMatches = Media::select($selectCols)
-                    ->where('title', 'like', '%' . $term . '%')
+                $secondaryQuery = Media::select($selectCols)
                     ->whereNotIn('tmdb_id', $excludeIds)
-                    ->limit($remainingLimit)
-                    ->get();
+                    ->limit($remainingLimit);
+
+                $ftQuery = null;
+                if ($this->hasFulltextTitleIndex()) {
+                    $cleaned = preg_replace('/[+\-><\(\)~*\"@]+/', ' ', $term) ?? '';
+                    $tokens = preg_split('/\s+/', trim($cleaned)) ?: [];
+                    $ftTerms = [];
+                    foreach ($tokens as $token) {
+                        if (mb_strlen($token) >= 3) {
+                            $ftTerms[] = '+' . $token . '*';
+                        }
+                    }
+                    $ftQuery = empty($ftTerms) ? null : implode(' ', $ftTerms);
+                }
+
+                if ($ftQuery !== null) {
+                    $secondaryQuery->whereRaw('MATCH(title) AGAINST(? IN BOOLEAN MODE)', [$ftQuery]);
+                } else {
+                    $secondaryQuery->where('title', 'like', '%' . $term . '%');
+                }
+
+                $substringMatches = $secondaryQuery->get();
 
                 $localResults = $prefixMatches->concat($substringMatches);
             } else {
@@ -118,9 +170,8 @@ class Search extends Component
                 return in_array($item['media_type'] ?? '', ['movie', 'tv']);
             })->values()->take(10);
 
-            $insertData = [];
             $formatted = [];
-            $now = now();
+            $toPersist = [];
 
             foreach ($filtered as $item) {
                 $tmdbId = (int) ($item['id'] ?? 0);
@@ -140,36 +191,12 @@ class Search extends Component
                     'poster_path' => $posterPath,
                 ];
 
-                $genreIds = Media::extractGenreIds($item);
-                $voteAverage = isset($item['vote_average']) && is_numeric($item['vote_average'])
-                    ? round((float) $item['vote_average'], 1)
-                    : null;
-                $popularity = isset($item['popularity']) && is_numeric($item['popularity'])
-                    ? round((float) $item['popularity'], 3)
-                    : 0;
-                $originalLanguage = !empty($item['original_language']) && is_string($item['original_language'])
-                    ? substr(strtolower(trim($item['original_language'])), 0, 10)
-                    : null;
-                $originCountry = Media::extractOriginCountry($item);
-
-                $insertData[] = [
-                    'tmdb_id' => $tmdbId,
-                    'media_type' => $mediaType,
-                    'title' => $title,
-                    'poster_path' => $posterPath,
-                    'vote_average' => $voteAverage,
-                    'popularity' => $popularity,
-                    'genre_ids' => $genreIds,
-                    'original_language' => $originalLanguage,
-                    'origin_country' => $originCountry,
-                    'data' => json_encode($item),
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ];
+                $toPersist[] = $item;
             }
 
-            if (!empty($insertData)) {
-                Media::insertOrIgnore($insertData);
+            if (!empty($toPersist)) {
+                // Use overwrite=false (insertOrIgnore) so search stubs never overwrite rich details
+                SyncMediaItemsJob::dispatch($toPersist, 'movie', false);
             }
 
             return $formatted;
