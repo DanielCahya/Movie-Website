@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SyncMediaItemsJob;
 use App\Models\Media;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -56,6 +57,7 @@ class AdminController extends Controller
 
     private static ?bool $hasPerformanceColumns = null;
     private static ?bool $hasDiscoveryColumns = null;
+    private static ?bool $hasFulltextTitleIndex = null;
 
     /**
      * Check if performance columns vote_average and genre_ids exist on the media table.
@@ -114,97 +116,90 @@ class AdminController extends Controller
     }
 
     /**
-     * Store retrieved items into local Media catalog to reduce future TMDB reliance.
+     * Check if the FULLTEXT index on media.title exists (MySQL only).
      */
-    private function syncLocalMedia(array $items, string $defaultType = 'movie'): void
+    private function hasFulltextTitleIndex(): bool
+    {
+        if (self::$hasFulltextTitleIndex === null) {
+            try {
+                if (DB::connection()->getDriverName() === 'mysql' && Schema::hasTable('media')) {
+                    $results = DB::select("SHOW INDEX FROM `media` WHERE Key_name = 'ft_media_title'");
+                    self::$hasFulltextTitleIndex = !empty($results);
+                } else {
+                    self::$hasFulltextTitleIndex = false;
+                }
+            } catch (\Throwable $e) {
+                self::$hasFulltextTitleIndex = false;
+            }
+        }
+        return self::$hasFulltextTitleIndex;
+    }
+
+    /**
+     * Convert user search input into a safe MySQL FULLTEXT boolean-mode query string.
+     * Returns null when the input has no tokens eligible for MySQL's default ft_min_word_len (3).
+     */
+    private function buildFulltextQuery(string $search): ?string
+    {
+        $cleaned = preg_replace('/[+\-><\(\)~*\"@]+/', ' ', trim($search)) ?? '';
+        $tokens = preg_split('/\s+/', trim($cleaned)) ?: [];
+        $terms = [];
+
+        foreach ($tokens as $token) {
+            if (mb_strlen($token) >= 3) {
+                $terms[] = '+' . $token . '*';
+            }
+        }
+
+        return empty($terms) ? null : implode(' ', $terms);
+    }
+
+    /**
+     * Apply indexed title search: uses FULLTEXT on MySQL when available, falling back to LIKE.
+     */
+    private function applyTitleSearch($query, string $search): void
+    {
+        $ftQuery = $this->hasFulltextTitleIndex() ? $this->buildFulltextQuery($search) : null;
+
+        if ($ftQuery !== null) {
+            $query->whereRaw('MATCH(title) AGAINST(? IN BOOLEAN MODE)', [$ftQuery]);
+            return;
+        }
+
+        $query->where('title', 'like', "%{$search}%");
+    }
+
+    /**
+     * Store retrieved items into local Media catalog asynchronously via Redis queue
+     * so web requests never block on bulk database upserts.
+     */
+    private function syncLocalMedia(array $items, string $defaultType = 'movie', bool $overwrite = true): void
     {
         if (empty($items)) {
             return;
         }
 
         try {
-            if (!Schema::hasTable('media')) {
-                return;
-            }
-
-            $hasPerf = $this->hasPerformanceColumns();
-            $hasDiscovery = $this->hasDiscoveryColumns();
-            $now = now();
-            $insertData = [];
-            foreach ($items as $item) {
-                if (!is_array($item) || !isset($item['id'])) {
-                    continue;
-                }
-                $mediaType = $item['media_type'] ?? $defaultType;
-                $formattedGenreIds = Media::extractGenreIds($item);
-                $voteAvg = isset($item['vote_average']) && is_numeric($item['vote_average'])
-                    ? round((float) $item['vote_average'], 1)
-                    : null;
-                $popularity = isset($item['popularity']) && is_numeric($item['popularity'])
-                    ? round((float) $item['popularity'], 3)
-                    : 0;
-                $originalLanguage = !empty($item['original_language']) && is_string($item['original_language'])
-                    ? substr(strtolower(trim($item['original_language'])), 0, 10)
-                    : null;
-                $originCountry = Media::extractOriginCountry($item);
-
-                $row = [
-                    'tmdb_id' => $item['id'],
-                    'media_type' => $mediaType,
-                    'title' => $item['title'] ?? $item['name'] ?? 'Unknown',
-                    'poster_path' => $item['poster_path'] ?? null,
-                    'data' => json_encode($item),
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ];
-
-                if ($hasPerf) {
-                    $row['vote_average'] = $voteAvg;
-                    $row['genre_ids'] = $formattedGenreIds;
-                }
-
-                if ($hasDiscovery) {
-                    $row['popularity'] = $popularity;
-                    $row['original_language'] = $originalLanguage;
-                    $row['origin_country'] = $originCountry;
-                }
-
-                $insertData[] = $row;
-            }
-
-            if (count($insertData) > 0) {
-                if ($hasPerf) {
-                    $updateCols = ['title', 'poster_path', 'vote_average', 'genre_ids', 'updated_at'];
-                    if ($hasDiscovery) {
-                        $updateCols = array_merge($updateCols, ['popularity', 'original_language', 'origin_country']);
-                    }
-                    Media::upsert(
-                        $insertData,
-                        ['tmdb_id', 'media_type'],
-                        $updateCols
-                    );
-                } else {
-                    Media::insertOrIgnore($insertData);
-                }
-            }
+            SyncMediaItemsJob::dispatch($items, $defaultType, $overwrite);
         } catch (\Throwable $e) {
-            Log::warning("Failed to sync items to local media table: " . $e->getMessage());
+            Log::warning("Failed to dispatch SyncMediaItemsJob: " . $e->getMessage());
         }
     }
 
     /**
      * Auto-discover missing titles from TMDB search when local search returns zero items.
+     * Dispatches persistence to the queue and returns discovered items immediately.
      */
-    private function autoDiscoverFromTmdb(string $search, string $mediaType): void
+    private function autoDiscoverFromTmdb(string $search, string $mediaType): array
     {
         if (trim($search) === '') {
-            return;
+            return [];
         }
 
         try {
             $token = config('services.tmdb.token');
             if (empty($token)) {
-                return;
+                return [];
             }
 
             $endpoint = $mediaType === 'movie'
@@ -220,7 +215,7 @@ class AdminController extends Controller
                 ]);
 
             if (!$response->successful()) {
-                return;
+                return [];
             }
 
             $results = $response->json('results') ?? [];
@@ -232,10 +227,13 @@ class AdminController extends Controller
             if (!empty($results)) {
                 $defaultType = ($mediaType === 'tv' || $mediaType === 'anime') ? 'tv' : 'movie';
                 $this->syncLocalMedia($results, $defaultType);
+                return $results;
             }
         } catch (\Throwable $e) {
             Log::warning("Auto-discover TMDB search exception for '{$search}': " . $e->getMessage());
         }
+
+        return [];
     }
 
     /**
@@ -301,7 +299,8 @@ class AdminController extends Controller
                 }
             }
 
-            return $query->latest('id')
+            return $query->select(['id', 'tmdb_id', 'media_type', 'title', 'poster_path', 'vote_average', 'genre_ids', 'data'])
+                ->latest('id')
                 ->take($limit)
                 ->get()
                 ->map(function ($media) {
@@ -330,19 +329,38 @@ class AdminController extends Controller
     }
 
     /**
-     * Cache TMDB API responses with local database background persistence.
+     * Cache TMDB API responses with stale-while-revalidate outage resilience
+     * and queued background persistence (only dispatched on cache miss).
      */
     private function rememberTmdb(string $cacheKey, string $endpoint, array $query = [], string $resultsKey = 'results', int $ttlHours = 4): array
     {
-        try {
-            $data = Cache::remember($cacheKey, now()->addHours($ttlHours), function () use ($endpoint, $query, $resultsKey) {
-                return $this->fetchTmdb($endpoint, $query, $resultsKey) ?? [];
-            });
+        $staleKey = "{$cacheKey}:stale";
 
-            if (!empty($data) && is_array($data)) {
-                $inferredType = str_contains($endpoint, '/tv') ? 'tv' : 'movie';
-                $this->syncLocalMedia($data, $inferredType);
-                return $data;
+        try {
+            $cached = Cache::get($cacheKey);
+            if (!empty($cached) && is_array($cached)) {
+                return $cached;
+            }
+
+            $fresh = $this->fetchTmdb($endpoint, $query, $resultsKey);
+
+            if ($fresh !== null) {
+                if (!empty($fresh)) {
+                    Cache::put($cacheKey, $fresh, now()->addHours($ttlHours));
+                    Cache::put($staleKey, $fresh, now()->addDays(7));
+
+                    $inferredType = str_contains($endpoint, '/tv') ? 'tv' : 'movie';
+                    $this->syncLocalMedia($fresh, $inferredType);
+                }
+
+                return $fresh;
+            }
+
+            // TMDB request failed (timeout/rate-limit/5xx): serve stale copy with short backoff
+            $stale = Cache::get($staleKey);
+            if (!empty($stale) && is_array($stale)) {
+                Cache::put($cacheKey, $stale, now()->addMinutes(2));
+                return $stale;
             }
         } catch (\Throwable $e) {
             Log::warning("Cache access failed for {$cacheKey}: " . $e->getMessage());
@@ -419,11 +437,10 @@ class AdminController extends Controller
             if (Schema::hasTable('media')) {
                 // Auto-discover from TMDB if searching by keyword and local table has 0 matches
                 if ($search !== '') {
-                    $localCount = Media::where('media_type', $mediaType)
-                        ->where('title', 'like', "%{$search}%")
-                        ->count();
+                    $localCountQuery = Media::where('media_type', $mediaType);
+                    $this->applyTitleSearch($localCountQuery, $search);
 
-                    if ($localCount === 0) {
+                    if ($localCountQuery->count() === 0) {
                         $this->autoDiscoverFromTmdb($search, $mediaType);
                     }
                 }
@@ -450,7 +467,7 @@ class AdminController extends Controller
 
                 // Filter by title keyword
                 if ($search !== '') {
-                    $query->where('title', 'like', "%{$search}%");
+                    $this->applyTitleSearch($query, $search);
                 }
 
                 // Filter by genre
@@ -575,8 +592,8 @@ class AdminController extends Controller
                 // Auto-discover from TMDB if searching by keyword and local Japanese anime catalog has 0 matches
                 if ($search !== '') {
                     $localAnimeQuery = Media::whereIn('media_type', ['movie', 'tv'])
-                        ->where('title', 'like', "%{$search}%")
                         ->where('genre_ids', 'like', '%,16,%');
+                    $this->applyTitleSearch($localAnimeQuery, $search);
 
                     if ($this->hasDiscoveryColumns()) {
                         $localAnimeQuery->where(function ($q) {
@@ -665,7 +682,7 @@ class AdminController extends Controller
 
                 // Filter by title keyword
                 if ($search !== '') {
-                    $query->where('title', 'like', "%{$search}%");
+                    $this->applyTitleSearch($query, $search);
                 }
 
                 // Sorting
@@ -874,15 +891,17 @@ class AdminController extends Controller
         if ($search !== '') {
             try {
                 if (Schema::hasTable('media')) {
-                    $localCheck = Media::where('title', 'like', "%{$search}%");
+                    $localCheck = Media::query();
                     if ($activeType !== '') {
                         $localCheck->where('media_type', $activeType);
                     } else {
                         $localCheck->whereIn('media_type', $allowedTypes);
                     }
+                    $this->applyTitleSearch($localCheck, $search);
 
+                    $discoveredItems = [];
                     if ($localCheck->count() === 0) {
-                        $this->autoDiscoverFromTmdb($search, $activeType !== '' ? $activeType : 'multi');
+                        $discoveredItems = $this->autoDiscoverFromTmdb($search, $activeType !== '' ? $activeType : 'multi');
                     }
 
                     $query = Media::query();
@@ -892,7 +911,7 @@ class AdminController extends Controller
                         $query->whereIn('media_type', $allowedTypes);
                     }
 
-                    $query->where('title', 'like', "%{$search}%");
+                    $this->applyTitleSearch($query, $search);
 
                     if ($sort === 'popular') {
                         if ($this->hasDiscoveryColumns()) {
@@ -921,8 +940,50 @@ class AdminController extends Controller
                     }
 
                     $selectCols = ['id', 'tmdb_id', 'title', 'poster_path', 'vote_average', 'media_type'];
-                    $total = (clone $query)->count();
-                    $items = (clone $query)->select($selectCols)->forPage($page, $perPage)->get();
+                    $normalizedTerm = mb_strtolower($search);
+                    $countCacheKey = 'media:search:count:v1:' . md5($normalizedTerm . '|' . $activeType);
+                    $itemsCacheKey = 'media:search:items:v1:' . md5($normalizedTerm . '|' . $activeType . '|' . $sort . '|' . $page);
+
+                    $total = app()->runningUnitTests()
+                        ? (clone $query)->count()
+                        : (int) Cache::remember($countCacheKey, now()->addMinutes(10), function () use ($query) {
+                            return (clone $query)->count();
+                        });
+
+                    if ($total === 0) {
+                        Cache::forget($countCacheKey);
+                    }
+
+                    $items = app()->runningUnitTests()
+                        ? (clone $query)->select($selectCols)->forPage($page, $perPage)->get()
+                        : Cache::remember($itemsCacheKey, now()->addMinutes(10), function () use ($query, $selectCols, $page, $perPage) {
+                            return (clone $query)->select($selectCols)->forPage($page, $perPage)->get();
+                        });
+
+                    if ($items->isEmpty()) {
+                        Cache::forget($itemsCacheKey);
+
+                        // When queue worker hasn't persisted discovered items yet, serve them immediately
+                        if (!empty($discoveredItems)) {
+                            $fallbackType = $activeType !== '' ? $activeType : 'movie';
+                            $items = collect($discoveredItems)
+                                ->filter(fn ($item) => is_array($item) && isset($item['id']))
+                                ->map(function ($item) use ($fallbackType) {
+                                    $model = new Media([
+                                        'tmdb_id' => (int) $item['id'],
+                                        'media_type' => (string) ($item['media_type'] ?? $fallbackType),
+                                        'title' => (string) ($item['title'] ?? $item['name'] ?? 'Unknown'),
+                                        'poster_path' => $item['poster_path'] ?? null,
+                                        'vote_average' => isset($item['vote_average']) && is_numeric($item['vote_average'])
+                                            ? round((float) $item['vote_average'], 1)
+                                            : null,
+                                    ]);
+                                    return $model;
+                                })
+                                ->values();
+                            $total = $items->count();
+                        }
+                    }
 
                     $results = new LengthAwarePaginator(
                         $items,

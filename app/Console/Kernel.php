@@ -20,6 +20,12 @@ class Kernel extends ConsoleKernel
             ->dailyAt('03:00')
             ->withoutOverlapping()
             ->runInBackground();
+
+        // Lightweight periodic refresh for top trending/popular titles every 4 hours
+        $schedule->command('media:warm --pages=1 --type=all')
+            ->everyFourHours()
+            ->withoutOverlapping()
+            ->runInBackground();
     }
 
     /**

@@ -22,7 +22,8 @@ class MediaCommentController extends Controller
 
         // Resolve media title server-side to prevent user spoofing
         $mediaTitle = null;
-        $localMedia = Media::where('tmdb_id', $request->media_id)
+        $localMedia = Media::select('title')
+            ->where('tmdb_id', $request->media_id)
             ->where('media_type', $request->media_type)
             ->first();
 

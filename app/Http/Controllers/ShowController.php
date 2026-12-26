@@ -20,8 +20,8 @@ class ShowController extends Controller
 
         if ($localMedia && $localMedia->data) {
             $data = is_string($localMedia->data) ? json_decode($localMedia->data, true) : $localMedia->data;
-            // Verify if local record contains rich details (videos or credits) AND is fresh (within 7 days)
-            $hasRichDetails = !empty($data['videos']) || !empty($data['credits']);
+            // Verify if local record contains rich details (videos, credits, or similar) AND is fresh (within 7 days)
+            $hasRichDetails = !empty($data['videos']) || !empty($data['credits']) || !empty($data['similar']);
             $isFresh = $localMedia->updated_at && $localMedia->updated_at->gt(now()->subDays(7));
 
             if ($hasRichDetails && $isFresh) {
@@ -52,7 +52,7 @@ class ShowController extends Controller
             $response = Http::withToken($token)
                 ->timeout(5)
                 ->retry(2, 200)
-                ->get("https://api.themoviedb.org/3/{$type}/{$id}?append_to_response=credits,videos,images,similar");
+                ->get("https://api.themoviedb.org/3/{$type}/{$id}?append_to_response=videos,similar");
 
             if ($response->successful()) {
                 $tmdbData = $response->json();
